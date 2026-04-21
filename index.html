@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Galaxy Defender - Final Score Fix</title>
+    <style>
+        body {
+            margin: 0; background: #000;
+            display: flex; justify-content: center; align-items: center;
+            height: 100vh; color: white; font-family: 'Arial', sans-serif;
+            overflow: hidden;
+        }
+
+        #game-box {
+            position: relative;
+            border: 4px solid #ff0000; /* Red Wall */
+            background: #000;
+        }
+
+        /* Top Score Bar - Hamesha Nazar Aayega */
+        #top-bar {
+            position: absolute; top: 0; left: 0; width: 100%;
+            height: 50px; background: rgba(0, 212, 255, 0.2);
+            display: flex; justify-content: space-around; align-items: center;
+            border-bottom: 2px solid #00d4ff; z-index: 999;
+        }
+
+        .stat-text { font-size: 22px; font-weight: bold; color: #fff; text-shadow: 0 0 10px #00d4ff; }
+
+        canvas { display: block; }
+
+        .screen {
+            position: absolute; inset: 0; background: rgba(0,0,0,0.9);
+            display: flex; flex-direction: column; justify-content: center;
+            align-items: center; z-index: 1000; text-align: center;
+        }
+
+        button {
+            padding: 15px 40px; font-size: 20px; cursor: pointer;
+            background: #00d4ff; border: none; font-weight: bold; border-radius: 5px;
+        }
+
+        .hidden { display: none !important; }
+        #final-score-val { font-size: 50px; color: #fff700; margin: 20px 0; }
+    </style>
+</head>
+<body>
+
+    <div id="game-box">
+        <div id="top-bar">
+            <div class="stat-text">SCORE: <span id="live-score-ui">0</span></div>
+            <div class="stat-text">LEVEL: <span id="level-ui">1</span></div>
+        </div>
+
+        <canvas id="gameCanvas"></canvas>
+
+        <div id="start-screen" class="screen">
+            <h1 style="color:#00d4ff; font-size: 40px;">GALAXY DEFENDER</h1>
+            <p>Don't touch the RED boundary!</p>
+            <button onclick="beginGame()">START GAME</button>
+        </div>
+
+        <div id="end-screen" class="screen hidden">
+            <h1 style="color:red;">GAME OVER</h1>
+            <p id="cause" style="color:#aaa;"></p>
+            <p>TOTAL SCORE</p>
+            <div id="final-score-val">0</div>
+            <button onclick="location.reload()">PLAY AGAIN</button>
+        </div>
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = 600;
+    canvas.height = 700;
+
+    // Game State
+    let currentScore = 0;
+    let currentLevel = 1;
+    let isPlaying = false;
+
+    const ship = { x: 275, y: 600, w: 40, h: 40, speed: 8 };
+    const laserList = [];
+    const enemyList = [];
+    const activeKeys = {};
+
+    // Audio Context for Sounds
+    const audio = new (window.AudioContext || window.webkitAudioContext)();
+    function playHitSound() {
+        const osc = audio.createOscillator();
+        const g = audio.createGain();
+        osc.frequency.value = 150;
+        g.gain.exponentialRampToValueAtTime(0.01, audio.currentTime + 0.2);
+        osc.connect(g); g.connect(audio.destination);
+        osc.start(); osc.stop(audio.currentTime + 0.2);
+    }
+
+    window.onkeydown = e => {
+        activeKeys[e.code] = true;
+        if(e.code === 'Space' && isPlaying) {
+            laserList.push({ x: ship.x + 17, y: ship.y, w: 6, h: 20 });
+        }
+    };
+    window.onkeyup = e => activeKeys[e.code] = false;
+
+    function beginGame() {
+        document.getElementById('start-screen').classList.add('hidden');
+        isPlaying = true;
+        spawnEnemies();
+        render();
+    }
+
+    function spawnEnemies() {
+        if(!isPlaying) return;
+        enemyList.push({
+            x: 20 + Math.random() * (canvas.width - 60),
+            y: -50, w: 40, h: 40,
+            speed: 2 + (currentLevel * 0.5)
+        });
+        setTimeout(spawnEnemies, 1000 - (currentLevel * 50));
+    }
+
+    function render() {
+        if(!isPlaying) return;
+
+        // Ship Movement
+        if(activeKeys['ArrowLeft']) ship.x -= ship.speed;
+        if(activeKeys['ArrowRight']) ship.x += ship.speed;
+        if(activeKeys['ArrowUp']) ship.y -= ship.speed;
+        if(activeKeys['ArrowDown']) ship.y += ship.speed;
+
+        // WALL COLLISION CHECK
+        if(ship.x < 0 || ship.x + ship.w > canvas.width || ship.y < 50 || ship.y + ship.h > canvas.height) {
+            finishGame("WALL COLLISION");
+            return;
+        }
+
+        // Draw Background
+        ctx.fillStyle = "black";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Draw Ship
+        ctx.fillStyle = "#00d4ff";
+        ctx.fillRect(ship.x, ship.y, ship.w, ship.h);
+
+        // Handle Lasers
+        laserList.forEach((l, li) => {
+            l.y -= 10;
+            ctx.fillStyle = "yellow";
+            ctx.fillRect(l.x, l.y, l.w, l.h);
+            if(l.y < 0) laserList.splice(li, 1);
+        });
+
+        // Handle Enemies
+        enemyList.forEach((en, ei) => {
+            en.y += en.speed;
+            ctx.fillStyle = "red";
+            ctx.fillRect(en.x, en.y, en.w, en.h);
+
+            // Check if laser hit enemy
+            laserList.forEach((l, li) => {
+                if(l.x < en.x + en.w && l.x + l.w > en.x && l.y < en.y + en.h && l.y + l.h > en.y) {
+                    enemyList.splice(ei, 1);
+                    laserList.splice(li, 1);
+                    
+                    // --- SCORE UPDATE LOGIC ---
+                    currentScore += 10;
+                    document.getElementById('live-score-ui').innerText = currentScore;
+                    playHitSound();
+
+                    if(currentScore % 100 === 0) {
+                        currentLevel++;
+                        document.getElementById('level-ui').innerText = currentLevel;
+                    }
+                }
+            });
+
+            // Check if enemy hit ship
+            if(ship.x < en.x + en.w && ship.x + ship.w > en.x && ship.y < en.y + en.h && ship.y + ship.h > en.y) {
+                finishGame("SHIP DESTROYED");
+            }
+
+            if(en.y > canvas.height) enemyList.splice(ei, 1);
+        });
+
+        requestAnimationFrame(render);
+    }
+
+    function finishGame(reason) {
+        isPlaying = false;
+        // Inject final score to UI immediately
+        document.getElementById('final-score-val').innerText = currentScore;
+        document.getElementById('cause').innerText = reason;
+        document.getElementById('end-screen').classList.remove('hidden');
+    }
+</script>
+</body>
+</html>
